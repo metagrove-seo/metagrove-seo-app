@@ -1,0 +1,14 @@
+{
+  "name": "autoseo-shopify",
+  "version": "0.1.0",
+  "description": "Shopify app: auto-generates SEO meta titles, descriptions, and image alt text for products on create/update.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
