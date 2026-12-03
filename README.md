@@ -9,7 +9,11 @@ revenue — payouts just wait until Shopify has tax/bank info).
 - Core pipeline (webhook -> SEO generation -> write-back) built and smoke-tested, 2026-12-03.
 - Runs with zero cost/credentials in "template mode". Set `ANTHROPIC_API_KEY`
   to switch to real LLM-generated copy (cost: a fraction of a cent per product).
-- Not yet connected to a real Shopify store (needs a Partner account + OAuth flow).
+- OAuth install flow (`/auth`, `/auth/callback`), per-shop access token storage,
+  and webhook HMAC verification added, 2026-12-03.
+- Shopify Partner account created (metagroveseo@gmail.com, org "Metagrove SEO").
+- Still needed: app credentials (API key/secret) from the Partner dashboard,
+  a dev store to test the install flow, and a public HTTPS deploy target.
 
 ## Run it
 ```
@@ -19,14 +23,11 @@ npm test           # smoke test, no network/credentials needed
 ```
 
 ## Next steps to go live
-1. Create a Shopify Partner account (free) and a development store (free) to test the real install flow.
-2. Add OAuth install (`/auth`, `/auth/callback`) so each merchant's access token is stored per-shop.
-3. Register the `products/create` and `products/update` webhooks on install.
-4. Add Shopify Billing API recurring charge (e.g., free up to 10 products, $9.99/mo up to 100, $19.99/mo above).
-5. Deploy somewhere with a public HTTPS URL (Render/Fly/Cloudflare Workers free tier).
-6. List on the Shopify App Store once stable (free listing; review takes a few days).
-7. Payouts: Shopify will hold them until tax/bank info is added — do this once the עוסק פטור is registered.
-
-## Open question
-Signing up for the Shopify Partner account and hosting needs an email on file.
-Use the personal Gmail on record, or a separate address for this business?
+1. ~~Create a Shopify Partner account~~ done.
+2. ~~Add OAuth install flow~~ done.
+3. ~~Register webhooks on install~~ done (in `auth.js`, fires right after token exchange).
+4. In the Partner dashboard, create an app to get `SHOPIFY_API_KEY`/`SHOPIFY_API_SECRET`, and create a free development store to test the real install flow end-to-end.
+5. Add Shopify Billing API recurring charge (e.g., free up to 10 products, $9.99/mo up to 100, $19.99/mo above).
+6. Deploy somewhere with a public HTTPS URL (Render/Fly/Cloudflare Workers free tier) and set `HOST` to that URL.
+7. List on the Shopify App Store once stable (free listing; review takes a few days).
+8. Payouts: Shopify will hold them until tax/bank info is added — do this once the עוסק פטור is registered.
