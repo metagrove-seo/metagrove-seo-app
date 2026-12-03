@@ -1,9 +1,8 @@
 const express = require("express");
 const { generateSeo, HAS_LLM_KEY } = require("./seoGenerator");
 const { writeSeoToProduct } = require("./shopifyClient");
-const { getAccessToken } = require("./shopStore");
 const { verifyWebhook } = require("./verifyWebhook");
-const { auth, authCallback, isValidShop } = require("./auth");
+const { auth, authCallback, isValidShop, getValidAccessToken } = require("./auth");
 
 const app = express();
 // Keep the raw body around for HMAC verification before express.json parses it.
@@ -23,13 +22,8 @@ app.post("/webhooks/products", verifyWebhook, async (req, res) => {
   try {
     const seo = await generateSeo(product);
     const imageId = product.images?.[0]?.id;
-    await writeSeoToProduct({
-      shop,
-      accessToken: isValidShop(shop) ? getAccessToken(shop) : undefined,
-      productId: product.id,
-      imageId,
-      seo
-    });
+    const accessToken = isValidShop(shop) ? await getValidAccessToken(shop) : undefined;
+    await writeSeoToProduct({ shop, accessToken, productId: product.id, imageId, seo });
     res.json({ ok: true, seo });
   } catch (err) {
     console.error("Error processing product webhook:", err);

@@ -1,8 +1,10 @@
 // Shopify OAuth install flow: /auth starts it, /auth/callback finishes it,
-// exchanges the code for a per-shop access token, and registers webhooks.
+// exchanges the code for a per-shop expiring access token, and registers webhooks.
+// As of 2026, the Admin API rejects non-expiring offline tokens, so the code
+// exchange requests `expiring=1` and stores the refresh token alongside it.
 
 const crypto = require("node:crypto");
-const { setAccessToken } = require("./shopStore");
+const { setTokens, getShop } = require("./shopStore");
 
 const { SHOPIFY_API_KEY, SHOPIFY_API_SECRET, HOST, SCOPES = "write_products" } = process.env;
 
@@ -41,6 +43,34 @@ async function registerWebhooks(shop, accessToken) {
   }
 }
 
+async function refreshAccessToken(shop, refreshToken) {
+  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: SHOPIFY_API_KEY,
+      client_secret: SHOPIFY_API_SECRET,
+      grant_type: "refresh_token",
+      refresh_token: refreshToken
+    })
+  });
+  if (!res.ok) throw new Error(`Token refresh failed: ${res.status}`);
+  const { access_token, refresh_token, expires_in } = await res.json();
+  setTokens(shop, { accessToken: access_token, refreshToken: refresh_token, expiresIn: expires_in });
+  return access_token;
+}
+
+// Returns a currently-valid access token for the shop, refreshing it first if
+// it's expired or about to (tokens are good for 1 hour).
+async function getValidAccessToken(shop) {
+  const data = getShop(shop);
+  if (!data) return undefined;
+  if (Date.now() > data.expiresAt - 2 * 60 * 1000) {
+    return refreshAccessToken(shop, data.refreshToken);
+  }
+  return data.accessToken;
+}
+
 function auth(req, res) {
   const { shop } = req.query;
   if (!isValidShop(shop)) return res.status(400).send("Missing or invalid ?shop parameter");
@@ -65,13 +95,18 @@ async function authCallback(req, res) {
   try {
     const tokenRes = await fetch(`https://${shop}/admin/oauth/access_token`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_id: SHOPIFY_API_KEY, client_secret: SHOPIFY_API_SECRET, code })
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: SHOPIFY_API_KEY,
+        client_secret: SHOPIFY_API_SECRET,
+        code,
+        expiring: "1"
+      })
     });
     if (!tokenRes.ok) throw new Error(`Token exchange failed: ${tokenRes.status}`);
-    const { access_token } = await tokenRes.json();
+    const { access_token, refresh_token, expires_in } = await tokenRes.json();
 
-    setAccessToken(shop, access_token);
+    setTokens(shop, { accessToken: access_token, refreshToken: refresh_token, expiresIn: expires_in });
     await registerWebhooks(shop, access_token);
 
     res.redirect(`https://${shop}/admin/apps`);
@@ -81,4 +116,4 @@ async function authCallback(req, res) {
   }
 }
 
-module.exports = { auth, authCallback, isValidShop };
+module.exports = { auth, authCallback, isValidShop, getValidAccessToken };
