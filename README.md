@@ -50,3 +50,6 @@ npm test           # smoke test, no network/credentials needed
 6. Deploy somewhere with a **permanent** public HTTPS URL (Render/Fly/Cloudflare Workers free tier) and set `HOST` to that URL — replaces the current ephemeral `cloudflared` quick tunnel.
 7. List on the Shopify App Store once stable (free listing; review takes a few days).
 8. Payouts: Shopify will hold them until tax/bank info is added — do this once the עוסק פטור is registered.
+
+## Billing
+Recurring plans via the Billing API (billing.js): free up to 10 products, Growth $9.99/mo up to 100, Scale $19.99/mo above. Test charges by default; set BILLING_TEST=false to charge for real. Merchants approve at GET /billing?shop=<shop>.myshopify.com; product webhooks skip SEO writes until the needed plan is active.

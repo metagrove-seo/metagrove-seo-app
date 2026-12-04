@@ -2,6 +2,7 @@ const express = require("express");
 const { generateSeo, HAS_LLM_KEY } = require("./seoGenerator");
 const { writeSeoToProduct } = require("./shopifyClient");
 const { verifyWebhook } = require("./verifyWebhook");
+const { billingRoute, isAllowed } = require("./billing");
 const { auth, authCallback, isValidShop, getValidAccessToken } = require("./auth");
 
 const app = express();
@@ -14,12 +15,20 @@ app.get("/health", (req, res) => {
 
 app.get("/auth", auth);
 app.get("/auth/callback", authCallback);
+app.get("/billing", billingRoute);
 
 // Shopify calls this on products/create and products/update (registered during install).
 app.post("/webhooks/products", verifyWebhook, async (req, res) => {
   const product = req.body;
   const shop = req.get("x-shopify-shop-domain");
   try {
+    if (isValidShop(shop)) {
+      const gate = await isAllowed(shop);
+      if (!gate.allowed) {
+        console.log(`[billing] ${shop} has ${gate.count} products, needs ${gate.plan.name} plan; skipping`);
+        return res.json({ ok: true, skipped: "subscription required" });
+      }
+    }
     const seo = await generateSeo(product);
     const imageId = product.images?.[0]?.id;
     const accessToken = isValidShop(shop) ? await getValidAccessToken(shop) : undefined;
