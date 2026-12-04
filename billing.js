@@ -46,6 +46,8 @@ async function activeSubscription(shop) {
 
 // Does this shop's catalog size need a paid plan it hasn't bought yet?
 async function isAllowed(shop) {
+  // Shopify only permits the Billing API on publicly distributed apps, so enforcement is opt-in.
+  if (process.env.BILLING_ENFORCE !== "true") return { allowed: true, count: null, plan: null };
   const count = await productCount(shop);
   const plan = planForCount(count);
   if (plan.price === 0) return { allowed: true, count, plan };

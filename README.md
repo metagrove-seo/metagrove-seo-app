@@ -53,3 +53,5 @@ npm test           # smoke test, no network/credentials needed
 
 ## Billing
 Recurring plans via the Billing API (billing.js): free up to 10 products, Growth $9.99/mo up to 100, Scale $19.99/mo above. Test charges by default; set BILLING_TEST=false to charge for real. Merchants approve at GET /billing?shop=<shop>.myshopify.com; product webhooks skip SEO writes until the needed plan is active.
+
+Billing enforcement is OFF by default (BILLING_ENFORCE=true to turn on). Shopify rejects the Billing API for apps without public distribution ("Apps without a public distribution cannot use the Billing API"), so enable it only after switching distribution to public in the Dev Dashboard.
