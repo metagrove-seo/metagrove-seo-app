@@ -3,6 +3,8 @@ const { generateSeo, HAS_LLM_KEY } = require("./seoGenerator");
 const { writeSeoToProduct } = require("./shopifyClient");
 const { verifyWebhook } = require("./verifyWebhook");
 const { billingRoute, isAllowed } = require("./billing");
+const { deleteShop } = require("./shopStore");
+const { pages } = require("./pages");
 const { auth, authCallback, isValidShop, getValidAccessToken } = require("./auth");
 
 const app = express();
@@ -11,6 +13,34 @@ app.use(express.json({ limit: "1mb", verify: (req, res, buf) => { req.rawBody = 
 
 app.get("/health", (req, res) => {
   res.json({ ok: true, llmEnabled: HAS_LLM_KEY });
+});
+
+pages(app);
+
+// Mandatory privacy webhooks (customers/data_request, customers/redact, shop/redact).
+// We store no customer data; shop/redact (48h after uninstall) removes the shop's token.
+app.post("/webhooks/compliance", verifyWebhook, async (req, res) => {
+  const topic = req.get("x-shopify-topic");
+  const shop = req.get("x-shopify-shop-domain");
+  try {
+    if (topic === "shop/redact" && isValidShop(shop)) await deleteShop(shop);
+    res.status(200).json({ ok: true });
+  } catch (err) {
+    console.error("compliance webhook failed:", err);
+    res.status(500).json({ ok: false });
+  }
+});
+
+// app/uninstalled: drop the token immediately.
+app.post("/webhooks/uninstalled", verifyWebhook, async (req, res) => {
+  const shop = req.get("x-shopify-shop-domain");
+  try {
+    if (isValidShop(shop)) await deleteShop(shop);
+    res.status(200).json({ ok: true });
+  } catch (err) {
+    console.error("uninstall webhook failed:", err);
+    res.status(500).json({ ok: false });
+  }
 });
 
 app.get("/auth", auth);

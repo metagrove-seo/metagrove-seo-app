@@ -28,13 +28,14 @@ function isValidShop(shop) {
 const pendingStates = new Map(); // state -> shop, cleared once used or after 10 min
 
 async function registerWebhooks(shop, accessToken) {
-  const topics = ["products/create", "products/update"];
+  const topics = ["products/create", "products/update", "app/uninstalled"];
   for (const topic of topics) {
+    const path = topic === "app/uninstalled" ? "/webhooks/uninstalled" : "/webhooks/products";
     const res = await fetch(`https://${shop}/admin/api/2025-01/webhooks.json`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-shopify-access-token": accessToken },
       body: JSON.stringify({
-        webhook: { topic, address: `${HOST}/webhooks/products`, format: "json" }
+        webhook: { topic, address: `${HOST}${path}`, format: "json" }
       })
     });
     if (!res.ok) {

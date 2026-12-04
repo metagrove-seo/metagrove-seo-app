@@ -53,4 +53,12 @@ async function getShop(shop) {
   return load()[shop];
 }
 
-module.exports = { setTokens, getShop };
+async function deleteShop(shop) {
+  const p = getPool();
+  if (p) { await ready; await p.query("DELETE FROM shops WHERE shop=$1", [shop]); return; }
+  const shops = load();
+  delete shops[shop];
+  save(shops);
+}
+
+module.exports = { setTokens, getShop, deleteShop };
