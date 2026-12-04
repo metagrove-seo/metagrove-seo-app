@@ -56,14 +56,14 @@ async function refreshAccessToken(shop, refreshToken) {
   });
   if (!res.ok) throw new Error(`Token refresh failed: ${res.status}`);
   const { access_token, refresh_token, expires_in } = await res.json();
-  setTokens(shop, { accessToken: access_token, refreshToken: refresh_token, expiresIn: expires_in });
+  await setTokens(shop, { accessToken: access_token, refreshToken: refresh_token, expiresIn: expires_in });
   return access_token;
 }
 
 // Returns a currently-valid access token for the shop, refreshing it first if
 // it's expired or about to (tokens are good for 1 hour).
 async function getValidAccessToken(shop) {
-  const data = getShop(shop);
+  const data = await getShop(shop);
   if (!data) return undefined;
   if (Date.now() > data.expiresAt - 2 * 60 * 1000) {
     return refreshAccessToken(shop, data.refreshToken);
@@ -106,7 +106,7 @@ async function authCallback(req, res) {
     if (!tokenRes.ok) throw new Error(`Token exchange failed: ${tokenRes.status}`);
     const { access_token, refresh_token, expires_in } = await tokenRes.json();
 
-    setTokens(shop, { accessToken: access_token, refreshToken: refresh_token, expiresIn: expires_in });
+    await setTokens(shop, { accessToken: access_token, refreshToken: refresh_token, expiresIn: expires_in });
     await registerWebhooks(shop, access_token);
 
     res.redirect(`https://${shop}/admin/apps`);
