@@ -10,6 +10,8 @@ function getPool() {
   if (!pool) {
     const { Pool } = require("pg");
     pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 3 });
+    // Neon closes idle connections; without this handler that crashes the server.
+    pool.on("error", err => console.error("database connection error:", err.message));
     ready = pool.query(`CREATE TABLE IF NOT EXISTS shops (
       shop TEXT PRIMARY KEY,
       access_token TEXT NOT NULL,
@@ -17,6 +19,8 @@ function getPool() {
       expires_at BIGINT NOT NULL,
       installed_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`);
+    // If the first connection fails, start over on the next request.
+    ready.catch(err => { console.error("database setup failed:", err.message); pool = undefined; });
   }
   return pool;
 }

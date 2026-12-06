@@ -1,14 +1,7 @@
 // Shopify Billing API: recurring app subscriptions priced by catalog size.
-//   <= 10 products  -> free
-//   <= 100 products -> $9.99 / month  ("Growth")
-//   > 100 products  -> $19.99 / month ("Scale")
-// Set BILLING_TEST=false in .env to charge real money; default is test charges.
+// Development stores get test charges; real stores are charged for real.
 
-const { getValidAccessToken, isValidShop } = require("./auth");
-
-const { HOST, BILLING_TEST } = process.env;
-const TEST = BILLING_TEST !== "false";
-const API = "2026-10";
+const { gql } = require("./shopifyClient");
 
 const PLANS = [
   { name: "Free", maxProducts: 10, price: 0 },
@@ -16,50 +9,26 @@ const PLANS = [
   { name: "Scale", maxProducts: Infinity, price: 19.99 }
 ];
 
-function planForCount(count) {
-  return PLANS.find(p => count <= p.maxProducts);
+const planForCount = count => PLANS.find(p => count <= p.maxProducts);
+const rank = name => PLANS.findIndex(p => p.name === name);
+
+async function billingState(shop, accessToken) {
+  const d = await gql(shop, accessToken,
+    `{ productsCount(limit: null) { count } currentAppInstallation { activeSubscriptions { id name status } } }`);
+  const count = d.productsCount.count;
+  const subscription = d.currentAppInstallation.activeSubscriptions.find(s => s.status === "ACTIVE") || null;
+  const needed = planForCount(count);
+  const enforce = process.env.BILLING_ENFORCE !== "false";
+  const allowed = !enforce || needed.price === 0 || (!!subscription && rank(subscription.name) >= rank(needed.name));
+  return { count, subscription, needed, allowed };
 }
 
-async function gql(shop, query, variables) {
-  const token = await getValidAccessToken(shop);
-  if (!token) throw new Error("Shop not installed");
-  const res = await fetch(`https://${shop}/admin/api/${API}/graphql.json`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-shopify-access-token": token },
-    body: JSON.stringify({ query, variables })
-  });
-  if (!res.ok) throw new Error(`GraphQL ${res.status}`);
-  const json = await res.json();
-  if (json.errors) throw new Error(JSON.stringify(json.errors));
-  return json.data;
-}
-
-async function productCount(shop) {
-  const d = await gql(shop, `{ productsCount { count } }`);
-  return d.productsCount.count;
-}
-
-async function activeSubscription(shop) {
-  const d = await gql(shop, `{ currentAppInstallation { activeSubscriptions { id name status } } }`);
-  return d.currentAppInstallation.activeSubscriptions.find(s => s.status === "ACTIVE") || null;
-}
-
-// Does this shop's catalog size need a paid plan it hasn't bought yet?
-async function isAllowed(shop) {
-  // Shopify only permits the Billing API on publicly distributed apps, so enforcement is opt-in.
-  if (process.env.BILLING_ENFORCE !== "true") return { allowed: true, count: null, plan: null };
-  const count = await productCount(shop);
-  const plan = planForCount(count);
-  if (plan.price === 0) return { allowed: true, count, plan };
-  const sub = await activeSubscription(shop);
-  // Any active subscription whose name matches the needed tier or a higher one.
-  const rank = n => PLANS.findIndex(p => p.name === n);
-  const ok = sub && rank(sub.name) >= rank(plan.name);
-  return { allowed: !!ok, count, plan };
-}
-
-async function createSubscription(shop, plan) {
-  const d = await gql(shop, `
+// Returns Shopify's approval page for a paid plan.
+async function createSubscription(shop, accessToken, planName) {
+  const plan = PLANS.find(p => p.name === planName && p.price > 0);
+  if (!plan) throw new Error("Unknown plan");
+  const info = await gql(shop, accessToken, `{ shop { plan { partnerDevelopment } } }`);
+  const d = await gql(shop, accessToken, `
     mutation($name: String!, $returnUrl: URL!, $test: Boolean, $lineItems: [AppSubscriptionLineItemInput!]!) {
       appSubscriptionCreate(name: $name, returnUrl: $returnUrl, test: $test, lineItems: $lineItems) {
         confirmationUrl
@@ -67,8 +36,8 @@ async function createSubscription(shop, plan) {
       }
     }`, {
     name: plan.name,
-    returnUrl: `https://${shop}/admin/apps`,
-    test: TEST,
+    returnUrl: `https://admin.shopify.com/store/${shop.replace(".myshopify.com", "")}/apps/${process.env.SHOPIFY_API_KEY}`,
+    test: info.shop.plan.partnerDevelopment || process.env.BILLING_TEST === "true",
     lineItems: [{
       plan: { appRecurringPricingDetails: { price: { amount: plan.price, currencyCode: "USD" }, interval: "EVERY_30_DAYS" } }
     }]
@@ -78,19 +47,13 @@ async function createSubscription(shop, plan) {
   return r.confirmationUrl;
 }
 
-// GET /billing?shop=x.myshopify.com -> redirects to Shopify's approval page for the needed tier.
-async function billingRoute(req, res) {
-  const { shop } = req.query;
-  if (!isValidShop(shop)) return res.status(400).send("Invalid shop");
-  try {
-    const count = await productCount(shop);
-    const plan = planForCount(count);
-    if (plan.price === 0) return res.send(`Your ${count} products fit the free plan. Nothing to pay.`);
-    res.redirect(await createSubscription(shop, plan));
-  } catch (err) {
-    console.error("billing failed:", err);
-    res.status(500).send("Could not start billing: " + err.message);
-  }
+async function cancelSubscription(shop, accessToken) {
+  const { subscription } = await billingState(shop, accessToken);
+  if (!subscription) return;
+  const d = await gql(shop, accessToken,
+    `mutation($id: ID!) { appSubscriptionCancel(id: $id) { userErrors { message } } }`, { id: subscription.id });
+  const errors = d.appSubscriptionCancel.userErrors;
+  if (errors.length) throw new Error(errors.map(e => e.message).join("; "));
 }
 
-module.exports = { PLANS, planForCount, isAllowed, billingRoute, createSubscription };
+module.exports = { PLANS, planForCount, billingState, createSubscription, cancelSubscription };

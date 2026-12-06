@@ -1,64 +1,84 @@
-// Shopify Admin GraphQL client: writes generated SEO fields onto a product.
-// Only fills fields that are empty, so a merchant's own text is never overwritten
-// (this also stops our own write from re-triggering endless products/update work).
+// Shopify Admin GraphQL: reads a product, fills ONLY its empty SEO fields, so a
+// merchant's own text is never overwritten (this also ends the update-webhook loop).
 
 const API = "2026-10";
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function gql(shop, accessToken, query, variables) {
-  const res = await fetch(`https://${shop}/admin/api/${API}/graphql.json`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-shopify-access-token": accessToken },
-    body: JSON.stringify({ query, variables })
-  });
-  if (!res.ok) throw new Error(`Shopify GraphQL failed: ${res.status}`);
-  const json = await res.json();
-  if (json.errors) throw new Error(`Shopify GraphQL: ${JSON.stringify(json.errors)}`);
-  return json.data;
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`https://${shop}/admin/api/${API}/graphql.json`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-shopify-access-token": accessToken },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(20000)
+    });
+    const json = res.ok ? await res.json() : null;
+    const throttled = res.status === 429 || json?.errors?.some?.(e => e.extensions?.code === "THROTTLED");
+    if ((throttled || res.status >= 500) && attempt < 5) { await sleep(attempt * 1000); continue; }
+    if (!res.ok) throw new Error(`Shopify GraphQL failed: ${res.status}`);
+    if (json.errors) throw new Error(`Shopify GraphQL: ${JSON.stringify(json.errors)}`);
+    return json.data;
+  }
 }
 
 function check(errors) {
   if (errors && errors.length) throw new Error(errors.map(e => e.message).join("; "));
 }
 
-async function writeSeoToProduct({ shop, accessToken, productId, seo }) {
-  if (!shop || !accessToken) {
-    console.log("[shopifyClient] DEMO MODE (no shop/accessToken) — would update product", productId, "with:", seo);
-    return { demo: true, seo };
-  }
+const PRODUCT_FIELDS = `id title productType vendor tags descriptionHtml
+  seo { title description }
+  media(first: 100) { nodes { id alt mediaContentType } }`;
 
-  const id = `gid://shopify/Product/${productId}`;
-  const { product } = await gql(shop, accessToken,
-    `query($id: ID!) { product(id: $id) { seo { title description } media(first: 50) { nodes { id alt mediaContentType } } } }`,
-    { id });
-  if (!product) return { demo: false, updated: [] };
+const images = p => p.media.nodes.filter(m => m.mediaContentType === "IMAGE");
+const needsSeo = p => !p.seo.title || !p.seo.description || images(p).some(m => !m.alt);
+
+// Writes what is missing on an already-fetched product. Returns the filled field names.
+async function fillProduct(shop, accessToken, product, generate) {
+  if (!needsSeo(product)) return [];
+  const seo = await generate(product);
   const updated = [];
 
   const fields = {};
-  if (!product.seo.title) fields.title = seo.metaTitle;
-  if (!product.seo.description) fields.description = seo.metaDescription;
+  if (!product.seo.title && seo.metaTitle) fields.title = seo.metaTitle;
+  if (!product.seo.description && seo.metaDescription) fields.description = seo.metaDescription;
   if (Object.keys(fields).length) {
     // Send both keys so setting one never clears the other.
     const next = { title: product.seo.title, description: product.seo.description, ...fields };
     const d = await gql(shop, accessToken,
       `mutation($product: ProductUpdateInput!) { productUpdate(product: $product) { userErrors { message } } }`,
-      { product: { id, seo: next } });
+      { product: { id: product.id, seo: next } });
     check(d.productUpdate.userErrors);
     updated.push(...Object.keys(fields));
   }
 
-  const media = product.media.nodes
-    .filter(m => m.mediaContentType === "IMAGE" && !m.alt)
-    .map(m => ({ id: m.id, alt: seo.altText }));
+  const all = images(product);
+  const media = all
+    .map((m, i) => ({ id: m.id, empty: !m.alt, alt: all.length > 1 ? `${seo.altText} (image ${i + 1})` : seo.altText }))
+    .filter(m => m.empty)
+    .map(({ id, alt }) => ({ id, alt }));
   if (media.length) {
     // Deprecated in favour of fileUpdate, which would need the extra write_files scope.
     const d = await gql(shop, accessToken,
       `mutation($productId: ID!, $media: [UpdateMediaInput!]!) { productUpdateMedia(productId: $productId, media: $media) { mediaUserErrors { message } } }`,
-      { productId: id, media });
+      { productId: product.id, media });
     check(d.productUpdateMedia.mediaUserErrors);
     updated.push("altText");
   }
-
-  return { demo: false, updated };
+  return updated;
 }
 
-module.exports = { writeSeoToProduct };
+async function optimizeProduct({ shop, accessToken, productId, generate }) {
+  const { product } = await gql(shop, accessToken,
+    `query($id: ID!) { product(id: $id) { ${PRODUCT_FIELDS} } }`,
+    { id: `gid://shopify/Product/${productId}` });
+  return product ? fillProduct(shop, accessToken, product, generate) : [];
+}
+
+async function productPage(shop, accessToken, cursor) {
+  const { products } = await gql(shop, accessToken,
+    `query($cursor: String) { products(first: 20, after: $cursor) { nodes { ${PRODUCT_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+    { cursor });
+  return products;
+}
+
+module.exports = { gql, optimizeProduct, fillProduct, productPage, needsSeo };
