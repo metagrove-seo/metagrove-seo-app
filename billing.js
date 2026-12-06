@@ -8,7 +8,7 @@ const { getValidAccessToken, isValidShop } = require("./auth");
 
 const { HOST, BILLING_TEST } = process.env;
 const TEST = BILLING_TEST !== "false";
-const API = "2025-01";
+const API = "2026-10";
 
 const PLANS = [
   { name: "Free", maxProducts: 10, price: 0 },

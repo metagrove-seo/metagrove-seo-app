@@ -28,18 +28,24 @@ function isValidShop(shop) {
 const pendingStates = new Map(); // state -> shop, cleared once used or after 10 min
 
 async function registerWebhooks(shop, accessToken) {
-  const topics = ["products/create", "products/update", "app/uninstalled"];
-  for (const topic of topics) {
-    const path = topic === "app/uninstalled" ? "/webhooks/uninstalled" : "/webhooks/products";
-    const res = await fetch(`https://${shop}/admin/api/2025-01/webhooks.json`, {
+  const topics = {
+    PRODUCTS_CREATE: "/webhooks/products",
+    PRODUCTS_UPDATE: "/webhooks/products",
+    APP_UNINSTALLED: "/webhooks/uninstalled"
+  };
+  const query = `mutation($topic: WebhookSubscriptionTopic!, $sub: WebhookSubscriptionInput!) {
+    webhookSubscriptionCreate(topic: $topic, webhookSubscription: $sub) { userErrors { message } }
+  }`;
+  for (const [topic, path] of Object.entries(topics)) {
+    const res = await fetch(`https://${shop}/admin/api/2026-10/graphql.json`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-shopify-access-token": accessToken },
-      body: JSON.stringify({
-        webhook: { topic, address: `${HOST}${path}`, format: "json" }
-      })
+      body: JSON.stringify({ query, variables: { topic, sub: { uri: `${HOST}${path}` } } })
     });
-    if (!res.ok) {
-      console.error(`Failed to register webhook ${topic}: ${res.status} ${await res.text()}`);
+    const json = res.ok ? await res.json() : null;
+    const errors = json?.errors || json?.data?.webhookSubscriptionCreate?.userErrors;
+    if (!res.ok || errors?.length) {
+      console.error(`Failed to register webhook ${topic}: ${res.status} ${JSON.stringify(errors || [])}`);
     }
   }
 }

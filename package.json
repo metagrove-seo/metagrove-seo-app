@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "node --env-file=.env server.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js && node test/client.js"
   },
   "dependencies": {
     "express": "^4.19.2",
