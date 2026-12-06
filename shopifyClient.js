@@ -53,7 +53,7 @@ async function fillProduct(shop, accessToken, product, generate) {
 
   const all = images(product);
   const media = all
-    .map((m, i) => ({ id: m.id, empty: !m.alt, alt: all.length > 1 ? `${seo.altText} (image ${i + 1})` : seo.altText }))
+    .map((m, i) => ({ id: m.id, empty: !m.alt, alt: all.length > 1 ? `${seo.altText} (${i + 1})` : seo.altText }))
     .filter(m => m.empty)
     .map(({ id, alt }) => ({ id, alt }));
   if (media.length) {
