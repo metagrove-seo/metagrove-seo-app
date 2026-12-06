@@ -65,7 +65,12 @@ click("run", async () => { $("run").disabled = true; await api("/api/optimize", 
 for (const [id, plan] of [["growth", "Growth"], ["scale", "Scale"]]) {
   click(id, async () => { window.open((await api("/api/subscribe", { plan })).url, "_top"); });
 }
-click("cancel", async () => { if (confirm("Cancel your paid plan?")) { await api("/api/cancel", {}); await load(); } });
+click("cancel", async () => {
+  const button = $("cancel");
+  if (button.dataset.sure !== "yes") { button.dataset.sure = "yes"; button.textContent = "Press again to cancel your plan"; return; }
+  delete button.dataset.sure; button.textContent = "Cancel paid plan";
+  await api("/api/cancel", {}); await load();
+});
 load().catch(fail);
 </script></body></html>`;
 }
