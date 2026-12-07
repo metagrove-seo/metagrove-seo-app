@@ -39,8 +39,10 @@ async function fillProduct(shop, accessToken, product, generate) {
   const updated = [];
 
   const fields = {};
-  if (!product.seo.title && seo.metaTitle) fields.title = seo.metaTitle;
-  if (!product.seo.description && seo.metaDescription) fields.description = seo.metaDescription;
+  // Shopify discards a value identical to the product's own title or description (it
+  // already shows those by default), so writing it would only report a false "filled".
+  if (!product.seo.title && seo.metaTitle && seo.metaTitle !== product.title) fields.title = seo.metaTitle;
+  if (!product.seo.description && seo.metaDescription && seo.metaDescription !== product.descriptionHtml) fields.description = seo.metaDescription;
   if (Object.keys(fields).length) {
     // Send both keys so setting one never clears the other.
     const next = { title: product.seo.title, description: product.seo.description, ...fields };

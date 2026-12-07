@@ -33,6 +33,10 @@ const state = (count, plan) => {
   assert.deepStrictEqual(partial.sent[1].variables.product.seo, { title: "mine", description: "D" });
   assert.deepStrictEqual(partial.sent[2].variables.media, [{ id: "n", alt: "A (2)" }]);
 
+  const same = await run({ id: "p", title: "T", descriptionHtml: "D", seo: { title: null, description: null }, media: { nodes: [] } });
+  assert.deepStrictEqual(same.updated, [], "Shopify's own default is not a fill");
+  assert.strictEqual(same.sent.length, 1);
+
   for (const [count, plan, allowed] of [[10, null, true], [11, null, false], [11, "Growth", true], [101, "Growth", false], [101, "Scale", true]]) {
     assert.strictEqual((await state(count, plan)).allowed, allowed, `${count} products on ${plan}`);
   }
